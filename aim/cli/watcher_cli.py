@@ -14,7 +14,7 @@ from click import core
 
 
 core._verify_python3_env = lambda: None
-DEFAULT_MESSAGE_TEMPLATE = "❗️ Something wrong with Run '{run.hash}'. Please check. ❗️"
+DEFAULT_MESSAGE_TEMPLATE = "❗️ [{run.experiment}] Something wrong with Run '{run.hash}'. Please check. ❗️"
 MESSAGE_PROMPT = 'Stuck Runs notification message'
 
 

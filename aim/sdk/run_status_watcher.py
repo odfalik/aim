@@ -55,10 +55,43 @@ class RankedSet(Generic[T]):
 
 
 class RunVariable:
-    """Representation of Run object with run.hash only. To be replaced with real Run in the future."""
+    """Rich representation of a Run for notification message templates.
 
-    def __init__(self, run_hash: str):
+    Provides access to run properties like experiment name for use in
+    notification messages. Properties are lazily loaded from the repo
+    to minimize overhead when not all properties are used in templates.
+
+    Attributes:
+        hash: The run's unique hash identifier.
+        experiment: The experiment name the run belongs to.
+        name: The run's display name.
+    """
+
+    def __init__(self, run_hash: str, repo: Optional[Repo] = None):
         self.hash = run_hash
+        self._repo = repo
+        self._run_info = None
+
+    def _load_run_info(self):
+        """Lazily load run info from the repository."""
+        if self._run_info is None and self._repo is not None:
+            try:
+                self._run_info = self._repo.structured_db.find_run(self.hash)
+            except Exception:
+                self._run_info = None
+        return self._run_info
+
+    @property
+    def experiment(self) -> str:
+        """The experiment name this run belongs to."""
+        run_info = self._load_run_info()
+        return run_info.experiment if run_info else 'default'
+
+    @property
+    def name(self) -> str:
+        """The run's display name."""
+        run_info = self._load_run_info()
+        return run_info.name if run_info else f'Run: {self.hash}'
 
 
 class Event:
@@ -94,6 +127,7 @@ class Notification:
 
 class StatusNotification(Notification):
     _notifications_cache_path: Path = None
+    _repo: Repo = None
     notifications_cache: Dict[str, int] = {}
 
     @classmethod
@@ -105,8 +139,12 @@ class StatusNotification(Notification):
             except json.decoder.JSONDecodeError:
                 cls.notifications_cache = {}
 
+    @classmethod
+    def set_repo(cls, repo: Repo):
+        cls._repo = repo
+
     def get_msg_details(self):
-        return {'run': RunVariable(self.obj_idx)}
+        return {'run': RunVariable(self.obj_idx, self._repo)}
 
     def is_sent(self) -> bool:
         last_event_idx = self.notifications_cache.get(self.obj_idx, -1)
@@ -231,8 +269,8 @@ class RunStatusWatcherAutoClean(AutoClean['RunStatusWatcher']):
 
 class RunStatusWatcher:
     message_templates = {
-        'finished': "Run '{run.hash}' finished without error.",
-        'starting': "Run '{run.hash}' started.",
+        'finished': "✅ [{run.experiment}] Run '{run.hash}' finished.",
+        'starting': "🚀 [{run.experiment}] Run '{run.hash}' started.",
     }
 
     def __init__(self, repo: Repo, background: bool = False):
@@ -265,6 +303,7 @@ class RunStatusWatcher:
         self.notifications_queue = NotificationQueue(self.notifier)
 
         StatusNotification.recover_notifications_cache(self._notifications_cache_path)
+        StatusNotification.set_repo(self.repo)
         LogNotification.set_repo(self.repo)
 
         self.initialized = True
